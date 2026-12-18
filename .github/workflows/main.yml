@@ -28,6 +28,10 @@ jobs:
           test -f game/project.godot
           rm -rf game/build
           mkdir -p game/build
+          # Android requires ETC2/ASTC textures; enable before importing.
+          sed -i '/^\[rendering\]$/a textures/vram_compression/import_etc2_astc=true' game/project.godot
+          grep -F 'textures/vram_compression/import_etc2_astc=true' game/project.godot
+          rm -rf game/.godot
       - name: Install official Godot 4.5.1 and export templates
         run: |
           set -euo pipefail
