@@ -1,0 +1,80 @@
+name: BLOODVEIL Google Play AAB
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/google-play.yml'
+      - 'BLOODVEIL_v1.11_CI_Verified.zip'
+permissions:
+  contents: read
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      XDG_DATA_HOME: /home/runner/.local/share
+      XDG_CONFIG_HOME: /home/runner/.config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract and verify the Godot project
+        run: |
+          echo '568fdc9351dd2ce265670ec35000fa36d7297d74e2b61db28289c0c85a963422  BLOODVEIL_v1.11_CI_Verified.zip' | sha256sum -c -
+          unzip -q BLOODVEIL_v1.11_CI_Verified.zip -d game
+          test -f game/project.godot
+          rm -rf game/build
+          mkdir -p game/build
+          # Android requires ETC2/ASTC textures; enable before importing.
+          sed -i '/^\[rendering\]$/a textures/vram_compression/import_etc2_astc=true' game/project.godot
+          grep -F 'textures/vram_compression/import_etc2_astc=true' game/project.godot
+          rm -rf game/.godot
+      - name: Install official Godot 4.7 and export templates
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.7-stable
+          curl --fail --location --retry 3 "$BASE/Godot_v4.7-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot-engine
+          sudo install /tmp/godot-engine/Godot_v4.7-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+          curl --fail --location --retry 3 "$BASE/Godot_v4.7-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.7.stable"
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.7.stable/"
+          test -f "$HOME/.local/share/godot/export_templates/4.7.stable/android_source.zip"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+      - name: Configure SDK and unsigned release bundle
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME"
+          sdkmanager --sdk_root="$SDK" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "build-tools;36.1.0"
+          JDK="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JDK" > "$HOME/.config/godot/editor_settings-4.7.tres"
+          sed -i '/^\[preset.2.options\]/,$s/^package\/signed=true$/package\/signed=false/' game/export_presets.cfg
+          grep -F 'package/signed=false' game/export_presets.cfg
+      - name: Export release AAB with Gradle
+        run: |
+          godot --headless --path game --editor --import
+          godot --headless --verbose --path game --install-android-build-template --export-release "Google Play AAB" "$(pwd)/game/build/BLOODVEIL-v1.11-unsigned.aab"
+          test -s game/build/BLOODVEIL-v1.11-unsigned.aab
+      - name: Verify bundle structure and checksum
+        run: |
+          cd game/build
+          unzip -tq BLOODVEIL-v1.11-unsigned.aab
+          unzip -Z1 BLOODVEIL-v1.11-unsigned.aab | grep -Fx BundleConfig.pb
+          unzip -Z1 BLOODVEIL-v1.11-unsigned.aab | grep -Fx base/manifest/AndroidManifest.xml
+          unzip -Z1 BLOODVEIL-v1.11-unsigned.aab | grep '^base/lib/arm64-v8a/.*\.so$'
+          sha256sum BLOODVEIL-v1.11-unsigned.aab > BLOODVEIL-v1.11-unsigned.aab.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLOODVEIL-v1.11-AAB-unsigned
+          path: |
+            game/build/BLOODVEIL-v1.11-unsigned.aab
+            game/build/BLOODVEIL-v1.11-unsigned.aab.sha256
+          if-no-files-found: error
