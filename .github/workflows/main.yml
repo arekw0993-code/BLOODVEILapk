@@ -38,6 +38,7 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
           cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+      - uses: android-actions/setup-android@v3
       - name: Set up Android SDK and debug signing
         run: |
           set -euo pipefail
@@ -66,4 +67,3 @@ jobs:
             game/build/BLOODVEIL.apk
             game/build/BLOODVEIL.apk.sha256
           if-no-files-found: error
-
