@@ -1,1 +1,69 @@
+name: BLOODVEIL Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/main.yml'
+      - 'BLOODVEIL_v1.11_CI_Verified.zip'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract and verify the Godot project
+        run: |
+          echo '568fdc9351dd2ce265670ec35000fa36d7297d74e2b61db28289c0c85a963422  BLOODVEIL_v1.11_CI_Verified.zip' | sha256sum -c -
+          unzip -q BLOODVEIL_v1.11_CI_Verified.zip -d game
+          test -f game/project.godot
+          rm -rf game/build
+          mkdir -p game/build
+      - name: Install official Godot 4.3 and export templates
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl --fail --location --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot-engine
+          sudo install /tmp/godot-engine/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+          curl --fail --location --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+      - name: Set up Android SDK and debug signing
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/.android/debug.keystore"\n' "$SDK" "$JAVA_HOME" "$HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+      - name: Import and export APK
+        run: |
+          godot --headless --path game --editor --import
+          godot --headless --path game --export-debug Android build/BLOODVEIL.apk
+          test -s game/build/BLOODVEIL.apk
+      - name: Verify APK signature and checksum
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$SDK/build-tools/34.0.0/apksigner" verify --verbose --print-certs game/build/BLOODVEIL.apk
+          unzip -tq game/build/BLOODVEIL.apk
+          (cd game/build && sha256sum BLOODVEIL.apk > BLOODVEIL.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLOODVEIL-v1.11-APK-debug
+          path: |
+            game/build/BLOODVEIL.apk
+            game/build/BLOODVEIL.apk.sha256
+          if-no-files-found: error
 
