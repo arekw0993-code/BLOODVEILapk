@@ -28,19 +28,19 @@ jobs:
           test -f game/project.godot
           rm -rf game/build
           mkdir -p game/build
-      - name: Install official Godot 4.3 and export templates
+      - name: Install official Godot 4.5.1 and export templates
         run: |
           set -euo pipefail
-          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
-          curl --fail --location --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable
+          curl --fail --location --retry 3 "$BASE/Godot_v4.5.1-stable_linux.x86_64.zip" -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/godot-engine
-          sudo install /tmp/godot-engine/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          sudo install /tmp/godot-engine/Godot_v4.5.1-stable_linux.x86_64 /usr/local/bin/godot
           godot --version
-          curl --fail --location --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          curl --fail --location --retry 3 "$BASE/Godot_v4.5.1-stable_export_templates.tpz" -o /tmp/templates.tpz
           unzip -q /tmp/templates.tpz -d /tmp/godot-templates
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
-          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
-          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.5.1.stable/"
+          test -f "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools"
@@ -48,19 +48,21 @@ jobs:
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          sdkmanager --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
           fi
           JDK="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
           test -x "$JDK/bin/java"
-          test -x "$SDK/build-tools/34.0.0/apksigner"
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/.android/debug.keystore"\n' "$SDK" "$JDK" "$HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
-          printf 'export/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' >> "$HOME/.config/godot/editor_settings-4.3.tres"
+          test -x "$SDK/build-tools/35.0.0/apksigner"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/.android/debug.keystore"\n' "$SDK" "$JDK" "$HOME" > "$HOME/.config/godot/editor_settings-4.5.tres"
+          printf 'export/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' >> "$HOME/.config/godot/editor_settings-4.5.tres"
           sed -i '/\[preset.0.options\]/a keystore/debug="'"$HOME"'/.android/debug.keystore"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"' game/export_presets.cfg
-          cat "$HOME/.config/godot/editor_settings-4.3.tres"
-          ls -l "$SDK/build-tools/34.0.0" "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          sed -i '/\[preset.0.options\]/a custom_template/debug=""\ncustom_template/release=""\npackage/signed=true\ngradle_build/min_sdk="26"\ngradle_build/target_sdk="35"' game/export_presets.cfg
+          "$SDK/platform-tools/adb" start-server
+          cat "$HOME/.config/godot/editor_settings-4.5.tres"
+          ls -l "$SDK/build-tools/35.0.0" "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
       - name: Import and export APK
         run: |
           godot --headless --path game --editor --import
@@ -69,7 +71,7 @@ jobs:
       - name: Verify APK signature and checksum
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          "$SDK/build-tools/34.0.0/apksigner" verify --verbose --print-certs game/build/BLOODVEIL.apk
+          "$SDK/build-tools/35.0.0/apksigner" verify --verbose --print-certs game/build/BLOODVEIL.apk
           unzip -tq game/build/BLOODVEIL.apk
           (cd game/build && sha256sum BLOODVEIL.apk > BLOODVEIL.apk.sha256)
       - uses: actions/upload-artifact@v4
